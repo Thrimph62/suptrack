@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<title>SupTrack</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Bebas+Neue&display=swap');
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#0A0A12;color:#E2E8F0;font-family:'DM Sans',system-ui,sans-serif;max-width:430px;margin:0 auto;min-height:100vh}
+  .tap{transition:all .15s;cursor:pointer;-webkit-tap-highlight-color:transparent;user-select:none}
+  .tap:active{transform:scale(.96);opacity:.8}
+  .si{animation:si .25s ease}
+  @keyframes si{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+  ::-webkit-scrollbar{display:none}
+  button{font-family:'DM Sans',system-ui,sans-serif}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+const START_DATE = new Date(2026,5,1);
+const PUREBIO2_CHANGE = new Date(2026,7,1);
+const SUPPLEMENTS = [
+  {id:"multivit",   name:"Multivitamines",       emoji:"🌈", dose:"2 gélules le matin",                        timing:["Matin"],         category:"daily",    color:"#F59E0B"},
+  {id:"purebio2",   name:"Pure Bio²",             emoji:"🌿", dose:"2 gélules le matin",                        timing:["Matin"],         category:"daily",    color:"#10B981", doseAfter:"1 gélule le matin"},
+  {id:"magtaurine", name:"Magnésium Taurine B6",  emoji:"⚡", dose:"2 gélules le soir",                         timing:["Soir"],          category:"daily",    color:"#8B5CF6"},
+  {id:"puresommeil",name:"Pure Sommeil",          emoji:"🌙", dose:"2 gélules le soir",                         timing:["Soir"],          category:"daily",    color:"#3B82F6"},
+  {id:"electro",    name:"Électrolytes",          emoji:"💧", dose:"2 pastilles pendant l'entraînement",        timing:["Pendant"],       category:"training", color:"#06B6D4"},
+  {id:"boisson",    name:"Boisson Énergie LD",    emoji:"🔋", dose:"1 sachet pendant le match",                 timing:["Pendant match"], category:"match",    color:"#EC4899"},
+  {id:"recovery",   name:"Recovery Long Distance",emoji:"🔄", dose:"1 dosette dans 250ml d'eau après le match", timing:["Après match"],   category:"match",    color:"#A855F7"},
+];
+const TIMING_ORDER  = ["Matin","Pendant","Pendant match","Après match","Soir"];
+const TIMING_COLORS = {"Matin":"#F59E0B","Pendant":"#06B6D4","Pendant match":"#EC4899","Après match":"#A855F7","Soir":"#8B5CF6"};
+const DAYS_FR   = ["Dim","Lun","Mar","Mer","Jeu","Ven","Sam"];
+const MONTHS_FR = ["jan","fév","mar","avr","mai","jun","jul","aoû","sep","oct","nov","déc"];
+const DAY_CFG   = {
+  daily:    {label:"Repos",        emoji:"😴", color:"#6366F1"},
+  training: {label:"Entraînement", emoji:"🏋️", color:"#EF4444"},
+  match:    {label:"Match",        emoji:"⚽", color:"#F59E0B"},
+};
+let state = {checked:{}, dayType:"daily", activeTab:"today", weekOffset:0};
+function getDateKey(d){return d.getFullYear()+"-"+(d.getMonth()+1)+"-"+d.getDate();}
+function getTodayKey(){return getDateKey(new Date());}
+function loadState(){
+  try{
+    const c=localStorage.getItem("sup_v5_checks"); if(c) state.checked=JSON.parse(c);
+    const dt=localStorage.getItem("sup_v5_dt_"+getTodayKey()); if(dt) state.dayType=dt;
+  }catch(e){}
+}
+function saveChecked(){try{localStorage.setItem("sup_v5_checks",JSON.stringify(state.checked));}catch(e){}}
+function saveDayType(){try{localStorage.setItem("sup_v5_dt_"+getTodayKey(),state.dayType);}catch(e){}}
+function toggle(id,timing){const k=getTodayKey()+"_"+id+"_"+timing;state.checked[k]=!state.checked[k];saveChecked();render();}
+function setDay(t){state.dayType=t;saveDayType();render();}
+function setTab(t){state.activeTab=t;render();}
+function setWeek(o){state.weekOffset=o;render();}
+function getDose(s){return(s.doseAfter&&new Date()>=PUREBIO2_CHANGE)?s.doseAfter:s.dose;}
+function getWeekDays(){
+  const today=new Date(),day=today.getDay(),mon=new Date(today);
+  mon.setDate(today.getDate()-(day===0?6:day-1)+state.weekOffset*7);
+  return Array.from({length:7},(_,i)=>{const d=new Date(mon);d.setDate(mon.getDate()+i);return d;});
+}
+function getDayPct(dk){
+  const ds=SUPPLEMENTS.filter(s=>s.category==="daily");
+  const tot=ds.reduce((a,s)=>a+s.timing.length,0);
+  const don=ds.reduce((a,s)=>a+s.timing.filter(t=>state.checked[dk+"_"+s.id+"_"+t]).length,0);
+  return tot>0?Math.round((don/tot)*100):0;
+}
+function ring(pct,color,sz,r,sw){
+  const C=2*Math.PI*r,off=C*(1-pct/100),cx=sz/2,cy=sz/2;
+  return '<svg width="'+sz+'" height="'+sz+'" style="transform:rotate(-90deg)"><circle cx="'+cx+'" cy="'+cy+'" r="'+r+'" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="'+sw+'"/><circle cx="'+cx+'" cy="'+cy+'" r="'+r+'" fill="none" stroke="'+color+'" stroke-width="'+sw+'" stroke-linecap="round" stroke-dasharray="'+C+'" stroke-dashoffset="'+off+'"/></svg>';
+}
+function render(){
+  const today=new Date(),todayKey=getTodayKey();
+  const visible=SUPPLEMENTS.filter(s=>s.category==="daily"||s.category===state.dayType);
+  const allTimings=[...new Set(visible.flatMap(s=>s.timing))];
+  const sortedT=TIMING_ORDER.filter(t=>allTimings.includes(t));
+  const todayDone=visible.reduce((a,s)=>a+s.timing.filter(t=>state.checked[todayKey+"_"+s.id+"_"+t]).length,0);
+  const todayTotal=visible.reduce((a,s)=>a+s.timing.length,0);
+  const pct=todayTotal>0?Math.round((todayDone/todayTotal)*100):0;
+  const cfg=DAY_CFG[state.dayType];
+  const weekDays=getWeekDays();
+  let h='<div style="padding:18px 18px 12px;border-bottom:1px solid rgba(255,255,255,0.05);background:rgba(10,10,18,0.97);position:sticky;top:0;z-index:10">';
+  h+='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">';
+  h+='<div><div style="font-family:\'Bebas Neue\',sans-serif;font-size:30px;letter-spacing:3px;line-height:1;background:linear-gradient(135deg,#E2E8F0,#64748B);-webkit-background-clip:text;-webkit-text-fill-color:transparent">SUPTRACK</div>';
+  h+='<div style="font-size:11px;color:#334155;margin-top:3px">'+today.getDate()+' '+MONTHS_FR[today.getMonth()]+' '+today.getFullYear()+' · cure depuis le 1 juin</div></div>';
+  h+='<div style="position:relative;width:64px;height:64px">'+ring(pct,pct===100?"#10B981":cfg.color,64,26,4);
+  h+='<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700;color:'+(pct===100?"#10B981":"#E2E8F0")+'">'+pct+'%</div></div></div>';
+  h+='<div style="display:flex;gap:6px;margin-bottom:12px">';
+  Object.entries(DAY_CFG).forEach(([key,c])=>{
+    h+='<button class="tap" onclick="setDay(\''+key+'\')" style="flex:1;padding:9px 4px;background:'+(state.dayType===key?c.color+"20":"rgba(255,255,255,0.03)")+';border:1.5px solid '+(state.dayType===key?c.color:"rgba(255,255,255,0.07)")+';border-radius:11px;cursor:pointer;color:'+(state.dayType===key?c.color:"#475569")+';font-size:11px;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:3px"><span style="font-size:18px">'+c.emoji+'</span><span>'+c.label+'</span></button>';
+  });
+  h+='</div><div style="display:flex;gap:6px">';
+  [["today","Aujourd'hui"],["history","Historique"]].forEach(([id,label])=>{
+    h+='<button class="tap" onclick="setTab(\''+id+'\')" style="flex:1;padding:9px;background:'+(state.activeTab===id?"#6366F1":"rgba(255,255,255,0.03)")+';border:1px solid '+(state.activeTab===id?"#6366F1":"rgba(255,255,255,0.06)")+';border-radius:10px;cursor:pointer;color:'+(state.activeTab===id?"white":"#475569")+';font-size:12px;font-weight:600">'+label+'</button>';
+  });
+  h+='</div></div><div style="padding:16px 18px 90px">';
+  if(state.activeTab==="today"){
+    h+='<div class="si"><div style="display:flex;gap:8px;margin-bottom:16px">';
+    [{label:"Pris",val:todayDone,color:cfg.color},{label:"Restants",val:todayTotal-todayDone,color:"#334155"}].forEach(c=>{
+      h+='<div style="flex:1;padding:14px 10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.05);border-radius:13px;text-align:center"><div style="font-size:28px;font-weight:700;color:'+c.color+';font-family:\'Bebas Neue\',sans-serif;letter-spacing:1px">'+c.val+'</div><div style="font-size:11px;color:#475569;margin-top:1px">'+c.label+'</div></div>';
+    });
+    h+='</div>';
+    if(today<PUREBIO2_CHANGE) h+='<div style="margin-bottom:16px;padding:10px 13px;background:rgba(16,185,129,0.07);border:1px solid rgba(16,185,129,0.18);border-radius:11px;font-size:12px;color:#6EE7B7;line-height:1.5">🌿 <strong>Pure Bio²</strong> — 2 gélules jusqu\'au 31 juillet, puis 1 gélule à partir du 1er août</div>';
+    sortedT.forEach(timing=>{
+      const supps=visible.filter(s=>s.timing.includes(timing));
+      if(!supps.length) return;
+      const tc=TIMING_COLORS[timing]||"#6366F1";
+      h+='<div style="margin-bottom:20px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:9px"><div style="width:7px;height:7px;border-radius:50%;background:'+tc+';flex-shrink:0;box-shadow:0 0 8px '+tc+'60"></div><span style="font-size:10px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:1.2px">'+timing+'</span><div style="flex:1;height:1px;background:rgba(255,255,255,0.04)"></div></div><div style="display:flex;flex-direction:column;gap:7px">';
+      supps.forEach(s=>{
+        const isDone=!!state.checked[todayKey+"_"+s.id+"_"+timing];
+        h+='<div class="tap" onclick="toggle(\''+s.id+'\',\''+timing+'\')" style="display:flex;align-items:center;gap:13px;padding:13px 14px;background:'+(isDone?s.color+"10":"rgba(255,255,255,0.025)")+';border:1px solid '+(isDone?s.color+"30":"rgba(255,255,255,0.05)")+';border-radius:14px">';
+        h+='<div style="width:40px;height:40px;border-radius:11px;background:'+s.color+'18;display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0">'+s.emoji+'</div>';
+        h+='<div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px;color:'+(isDone?"#64748B":"#E2E8F0")+'">'+s.name+'</div><div style="font-size:11px;color:#475569;margin-top:3px;line-height:1.4">'+getDose(s)+'</div></div>';
+        h+='<div style="width:26px;height:26px;border-radius:50%;flex-shrink:0;background:'+(isDone?s.color:"transparent")+';border:2px solid '+(isDone?s.color:"rgba(255,255,255,0.12)")+';display:flex;align-items:center;justify-content:center">'+(isDone?'<span style="color:white;font-size:13px;font-weight:700">✓</span>':'')+'</div></div>';
+      });
+      h+='</div></div>';
+    });
+    h+='</div>';
+  }
+  if(state.activeTab==="history"){
+    h+='<div class="si"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">';
+    h+='<button class="tap" onclick="setWeek('+(state.weekOffset-1)+')" style="background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.09);color:white;border-radius:9px;padding:8px 16px;cursor:pointer;font-size:15px">←</button>';
+    h+='<span style="font-size:12px;font-weight:600;color:#475569">'+(state.weekOffset===0?"Cette semaine":state.weekOffset===-1?"Semaine dernière":"Il y a "+Math.abs(state.weekOffset)+" sem.")+'</span>';
+    h+='<button class="tap" onclick="setWeek('+Math.min(0,state.weekOffset+1)+')" style="background:'+(state.weekOffset===0?"transparent":"rgba(255,255,255,0.05)")+';border:1px solid rgba(255,255,255,0.07);color:'+(state.weekOffset===0?"#1E293B":"white")+';border-radius:9px;padding:8px 16px;cursor:'+(state.weekOffset===0?"default":"pointer")+';font-size:15px">→</button></div>';
+    h+='<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin-bottom:22px">';
+    weekDays.forEach(d=>{
+      const dk=getDateKey(d),prog=getDayPct(dk),isToday=dk===todayKey;
+      const isFuture=d>today&&dk!==todayKey,beforeStart=d<START_DATE;
+      const rc=prog===100?"#10B981":prog>0?"#6366F1":"transparent";
+      const r=10,C2=2*Math.PI*r;
+      h+='<div style="text-align:center;padding:8px 3px;background:'+(isToday?"rgba(99,102,241,0.1)":"rgba(255,255,255,0.02)")+';border:1px solid '+(isToday?"rgba(99,102,241,0.3)":"rgba(255,255,255,0.04)")+';border-radius:10px;opacity:'+((isFuture||beforeStart)?0.2:1)+'">';
+      h+='<div style="font-size:9px;color:#334155;font-weight:700;margin-bottom:4px">'+DAYS_FR[d.getDay()]+'</div>';
+      h+='<div style="font-size:13px;font-weight:700;color:'+(isToday?"#818CF8":"#94A3B8")+';margin-bottom:5px">'+d.getDate()+'</div>';
+      if(!isFuture&&!beforeStart){
+        h+='<div style="position:relative;width:26px;height:26px;margin:0 auto"><svg width="26" height="26" style="transform:rotate(-90deg)"><circle cx="13" cy="13" r="'+r+'" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="3"/><circle cx="13" cy="13" r="'+r+'" fill="none" stroke="'+rc+'" stroke-width="3" stroke-linecap="round" stroke-dasharray="'+C2+'" stroke-dashoffset="'+(C2*(1-prog/100))+'"/></svg>';
+        h+='<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:7px;font-weight:700;color:'+(prog===100?"#10B981":"#475569")+'">'+(prog>0?prog:"—")+'</div></div>';
+      }else h+='<div style="height:26px"></div>';
+      h+='</div>';
+    });
+    h+='</div><div style="font-size:10px;color:#1E293B;margin-bottom:10px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase">Quotidiens — cette semaine</div>';
+    SUPPLEMENTS.filter(s=>s.category==="daily").forEach(s=>{
+      const validDays=weekDays.filter(d=>getDateKey(d)<=todayKey&&d>=START_DATE);
+      const done=validDays.filter(d=>s.timing.some(t=>state.checked[getDateKey(d)+"_"+s.id+"_"+t])).length;
+      h+='<div style="display:flex;align-items:center;gap:10px;padding:11px 13px;margin-bottom:6px;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.04);border-radius:12px">';
+      h+='<span style="font-size:18px">'+s.emoji+'</span><span style="flex:1;font-size:13px;font-weight:500;color:#CBD5E1">'+s.name+'</span><div style="display:flex;gap:3px">';
+      weekDays.forEach(d=>{
+        const dk=getDateKey(d),isFuture=d>today&&dk!==todayKey,beforeStart=d<START_DATE;
+        const hasDone=!isFuture&&!beforeStart&&s.timing.some(t=>state.checked[dk+"_"+s.id+"_"+t]);
+        h+='<div style="width:18px;height:18px;border-radius:5px;background:'+((isFuture||beforeStart)?"rgba(255,255,255,0.02)":hasDone?s.color:"rgba(255,255,255,0.06)")+';opacity:'+((isFuture||beforeStart)?0.15:1)+'"></div>';
+      });
+      h+='</div><span style="font-size:11px;color:#334155;min-width:28px;text-align:right">'+done+'/'+validDays.length+'</span></div>';
+    });
+    h+='</div>';
+  }
+  h+='</div>';
+  if(pct===100) h+='<div style="position:fixed;bottom:20px;left:50%;transform:translateX(-50%);width:calc(100% - 36px);max-width:394px;padding:15px 18px;background:linear-gradient(135deg,#10B981,#059669);border-radius:15px;text-align:center;box-shadow:0 8px 32px rgba(16,185,129,0.4);z-index:20"><div style="font-weight:700;font-size:14px">🎉 Tous les compléments du jour pris !</div><div style="font-size:11px;opacity:.8;margin-top:3px">Excellent travail, continue comme ça</div></div>';
+  document.getElementById("app").innerHTML=h;
+}
+loadState();render();
+</script>
+</body>
+</html>
